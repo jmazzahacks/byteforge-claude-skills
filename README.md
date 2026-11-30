@@ -474,10 +474,10 @@ A skill that converts a Python project's Docker build from a loose `pip install`
 
 ### codync-tailscale-host
 
-A skill that installs a [Codync](https://github.com/leepokai/Codync) host on Linux or macOS. Codync runs coding agents as persistent bots that you drive from a phone or desktop app. The skill makes the host reachable **only over your Tailscale tailnet**, keeps it off the Codync cloud relay, turns automatic updates on, and passes the environment variables you choose into the background service.
+A skill that installs a [Codync](https://github.com/leepokai/Codync) host on Linux or macOS. Codync runs coding agents as persistent bots that you drive from a phone or desktop app. The skill makes the host reachable **only over your Tailscale tailnet**, keeps it off the Codync cloud relay, pins it to host v2.53.0 with automatic updates off (2.54.0+ move bots out of their project folders), and passes the environment variables you choose into the background service.
 
 **What it sets up:**
-- Codync installed from an installer you've reviewed, pinned to a release (`--host-only`, no sudo)
+- Codync installed from an installer you've reviewed, pinned to v2.53.0 (`--host-only`, no sudo)
 - Network lockdown applied *before* the first start:
   - Linux: ufw allows the port only on the Tailscale interface.
   - macOS: the host binds to loopback, and `tailscale serve` publishes it to the tailnet (a pf alternative is documented in a reference).
@@ -485,7 +485,8 @@ A skill that installs a [Codync](https://github.com/leepokai/Codync) host on Lin
 - A private `0600` env file for the agents' tokens, filled in without printing values:
   - Linux: systemd drop-ins, which survive `codync-host install`.
   - macOS: the variables are re-applied to the LaunchAgent plist, because `install` rewrites it.
-- Automatic updates turned on
+- Automatic updates turned off, so the host stays on v2.53.0 (a manual or in-app update can still upgrade it)
+- A rollback procedure for hosts already on 2.54.0+: reinstall v2.53.0 and restore each bot's folder and uploads from the migration backup
 
 **Features:**
 - ✅ Covers Linux (systemd `--user`) and macOS (launchd)
