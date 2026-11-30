@@ -104,9 +104,9 @@ To test skills from this monorepo:
    /plugin marketplace add /home/jason/code/personal/byteforge-claude-skills
    ```
 
-2. **Install a specific skill**:
+2. **Install the plugin** (all skills in this repo):
    ```
-   /plugin install postgres-setup@byteforge-claude-skills
+   /plugin install byteforge-skills@byteforge-claude-skills
    ```
 
 3. **Test in a project**: Invoke the skill and verify generated files follow documented patterns
@@ -116,7 +116,7 @@ To test skills from this monorepo:
 Once pushed to GitHub:
 ```
 /plugin marketplace add https://github.com/jmazzahacks/byteforge-claude-skills
-/plugin install postgres-setup@byteforge-claude-skills
+/plugin install byteforge-skills@byteforge-claude-skills
 ```
 
 ## Design Principles for Skills

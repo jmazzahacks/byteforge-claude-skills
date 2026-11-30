@@ -528,8 +528,8 @@ A skill for handing local files to remote MCP tools through an existing [File Fr
 # Add the marketplace
 /plugin marketplace add https://github.com/jmazzahacks/byteforge-claude-skills
 
-# Install a specific skill
-/plugin install postgres-setup@byteforge-claude-skills
+# Install the plugin (all skills in this repo)
+/plugin install byteforge-skills@byteforge-claude-skills
 ```
 
 ### Local Development
@@ -542,8 +542,8 @@ cd byteforge-claude-skills
 # Add as local marketplace
 /plugin marketplace add /path/to/byteforge-claude-skills
 
-# Install skills
-/plugin install postgres-setup@byteforge-claude-skills
+# Install the plugin (all skills in this repo)
+/plugin install byteforge-skills@byteforge-claude-skills
 ```
 
 ## Usage
