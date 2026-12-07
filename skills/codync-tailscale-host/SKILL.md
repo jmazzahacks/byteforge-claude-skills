@@ -1,6 +1,6 @@
 ---
 name: codync-tailscale-host
-description: Install a Codync host (persistent coding-agent bots driven from a phone or desktop app) on Linux or macOS so it is reachable ONLY over the user's Tailscale tailnet, with the Codync cloud relay off, pinned to host v2.53.0 with automatic updates off (2.54.0+ move bots out of their project folders), and chosen environment variables (agent auth tokens etc.) passed into the background service. Use when the user asks to install, set up, harden or replicate a Codync host, make Codync tailnet-only, turn off the Codync cloud relay, fix bots that can't see env vars or tokens under the codync-host service, or roll a host on 2.54.0+ back to 2.53.0 and return its bots to their project folders.
+description: Install a Codync host (persistent coding-agent bots driven from a phone or desktop app) on Linux or macOS so it is reachable ONLY over the user's Tailscale tailnet, with the Codync cloud relay off, on the latest host release (2.57.2 or newer) with automatic updates on, and chosen environment variables (agent auth tokens etc.) passed into the background service. Explains the bot-workspace migration (each bot in its own folder, its project attached and the project's agent files linked in). Use when the user asks to install, set up, harden or replicate a Codync host, make Codync tailnet-only, turn off the Codync cloud relay, fix bots that can't see env vars or tokens under the codync-host service, or move a host off 2.53.0 (pinned by earlier versions of this skill) or 2.54.0–2.57.1 to a current release.
 ---
 
 # Codync host, reachable only over Tailscale
@@ -12,7 +12,8 @@ host that:
 
 - listens only where tailnet peers can reach it (never the LAN or the internet),
 - does not register with the Codync cloud relay,
-- stays on host **v2.53.0** with automatic updates off (see below), and
+- runs a current host release (**2.57.2 or newer**) and keeps itself up to
+  date with automatic updates on, and
 - passes the variables the user chooses (for example the agents' auth tokens)
   into the background service, where shell rc files never reach.
 
@@ -24,18 +25,19 @@ Upstream behaviour below was read from the Codync source (host 2.5x). Where a
 step depends on a version detail, the skill says how to check it on the
 machine rather than trusting this text.
 
-### Why v2.53.0, and not the latest release
+### Version: 2.57.2 or newer
 
-Host **2.54.0** adds a one-time startup migration
-(`host/src/hub/projects/migrate.rs`). It moves every bot that works in a
-project folder into its own `~/.codync/bots/<id>/workspace`, keeps the original
-folder only as the bot's first "project", moves the bot's uploads, adds a
-folder to its routines and clears its main sessions. It also raises the
-database schema from 9 to 14. That breaks bots that are meant to work directly
-in a repo, so this skill installs **v2.53.0**, the last release before the
-change, and turns automatic updates off. Don't move a host to 2.54.0 or later
-unless the user has decided they want the new layout. A host that already
-upgraded can go back: see [Rollback from 2.54.0+](#rollback-from-2540).
+Host **2.54.0** added a one-time startup migration
+(`host/src/hub/projects/migrate.rs`) that moves every bot working in a project
+folder into its own `~/.codync/bots/<id>/workspace`. In 2.54.0 that broke bots
+meant to work in a repo, so earlier versions of this skill pinned **v2.53.0**
+with automatic updates off. From **2.57.2** the move keeps the project attached
+and links its agent files (`CLAUDE.md`, `AGENTS.md`, settings…) into the bot's
+folder, and bots keep working. So install the latest release, never one older
+than 2.57.2, and leave automatic updates on. What a migrated bot looks like is
+in [Bot workspaces and project links](#bot-workspaces-and-project-links).
+A host still on 2.53.0, or on 2.54.0–2.57.1, should be upgraded, not rolled
+back: see [Upgrading an older host](#upgrading-an-older-host).
 
 ## Placeholders
 
@@ -46,7 +48,7 @@ upgraded can go back: see [Rollback from 2.54.0+](#rollback-from-2540).
 | `{ENV_NAME}` | short name for the env file | `agents` |
 | `{ENV_FILE}` | private env file | `~/.config/codync-host/{ENV_NAME}.env` |
 | `{VAR_NAME}` | each variable the user chooses to pass in | — |
-| `{VERSION}` | pinned Codync release tag | `v2.53.0` (not 2.54.0+; see above) |
+| `{VERSION}` | optional release tag to install, for reproducible installs | latest release (must be `v2.57.2` or newer) |
 | `{TAILNET_HOSTNAME}` | this machine's MagicDNS name or `100.x` address | from `tailscale status` |
 | `{LAN_OR_PUBLIC_IP}` | an address of this machine outside the tailnet | — |
 
@@ -76,11 +78,11 @@ upgraded can go back: see [Rollback from 2.54.0+](#rollback-from-2540).
    device paired to drive a bot, can read them.** Recommend leaving out
    database, cloud-admin and production credentials unless a bot needs them.
    Record the names as `{VAR_NAME}` values; never ask for the values in chat.
-4. **"Which version?"** Recommend `{VERSION}` = `v2.53.0`, and don't suggest
-   "latest": 2.54.0 and later move bots out of their project folders (see
-   [Why v2.53.0](#why-v2530-and-not-the-latest-release)). Install a newer
-   release only if the user explicitly wants that layout. Step 8 keeps the
-   host from upgrading itself.
+4. **"Latest release, or a specific version?"** Recommend the latest release
+   (the default). Pin a `{VERSION}` tag only if the user wants a reproducible
+   install across machines, and never one older than `v2.57.2` (see
+   [Version](#version-2572-or-newer)). Either way Step 8 turns automatic
+   updates on, so the host moves to newer releases by itself afterwards.
 5. **"Turn usage analytics off too?"** Optional, `codync-host analytics off`.
 
 ## Step 2: Preflight
@@ -101,18 +103,21 @@ echo "$PATH" | tr ':' '\n' | grep -x "$HOME/.local/bin"   # binaries land here
 ## Step 3: Download, review and run the installer
 
 Don't pipe an unreviewed script into `sh`. Download it, read it, then run the
-copy you read, pinned to `{VERSION}` (default `v2.53.0`, never "latest"):
+copy you read:
 
 ```bash
 work="$(mktemp -d)"
 curl -fsSL -o "$work/install.sh" https://raw.githubusercontent.com/leepokai/Codync/main/packaging/install.sh
 less "$work/install.sh"        # Claude: read it and summarize to the user
-CODYNC_VERSION={VERSION} sh "$work/install.sh" --host-only
-codync-host --version          # must print 2.53.0 (or the {VERSION} the user chose)
+sh "$work/install.sh" --host-only                              # latest release
+# or, if the user chose a pinned tag in Step 1 Q4:
+# CODYNC_VERSION={VERSION} sh "$work/install.sh" --host-only
+codync-host --version          # must print 2.57.2 or newer
 ```
 
-Without `CODYNC_VERSION` the script installs the latest release, which is
-2.54.0 or newer.
+Without `CODYNC_VERSION` the script installs the latest release. If
+`--version` prints anything older than 2.57.2, stop and find out why (an old
+`codync-host` earlier on PATH, a stale pin) before going on.
 
 What the script does (verify against the copy you read):
 
@@ -315,41 +320,32 @@ Normal outbound traffic afterwards: `registry.modelcontextprotocol.io` (bot
 marketplace), GitHub (update checks), and occasional `api.codync.dev` calls.
 None of it opens inbound access.
 
-## Step 8: Turn automatic updates off
+## Step 8: Turn automatic updates on
 
 ```bash
-codync-host update --auto off
-codync-host update --status        # "Automatic updates: off"
+codync-host update --auto on
+codync-host update --status        # "Automatic updates: on"
 ```
 
-With automatic updates on, the host would install 2.54.0 or later by itself
-and run the bot-folder migration. Turning them off keeps it on `{VERSION}`.
+With automatic updates on, the host checks GitHub Releases about once a day
+and installs a newer release by itself, only while no bot is working. The
+download is checked against the release's SHA-256 before the binary is
+swapped, and the service is restarted on the new binary. On macOS the
+updater keeps the LaunchAgent plist, so the Step 7 variables survive it.
 
-`--auto off` is **not a hard pin**. Any of these still upgrades the host:
-
-- a manual `codync-host update` (latest release) or
-  `codync-host update --target <tag>`,
-- the update button in the Codync apps (the in-app updater),
-- re-running the Step 3 installer without `CODYNC_VERSION={VERSION}`.
-
-Tell the user to leave those alone until they decide to take 2.54.0+. (The
-host can also be told to update by the Codync cloud when it refuses a host
-version; that path goes through the cloud relay, which Step 7 turns off.)
-
-Going back down is not an update: `codync-host update --target` refuses any
-release older than the running host. To downgrade, install the old release
-over the current one with the Step 3 installer (`CODYNC_VERSION=v2.53.0 sh
-"$work/install.sh" --host-only`); see
-[Rollback from 2.54.0+](#rollback-from-2540) before doing that on a host
-that already ran the migration.
+Tell the user what that means: new host releases run without a review step,
+and a release may migrate bots again (as 2.54.0+ did) at its first start.
+If they would rather review every release, use `codync-host update --auto off`
+and upgrade by hand with `codync-host update` (latest) or
+`codync-host update --target <tag>`; keep it on 2.57.2 or newer either way.
 
 ## Step 9: Verify
 
 ```bash
 codync-host status                 # running, port {PORT}, bind as chosen
 codync-host cloud                  # enabled: false
-codync-host update --status        # "Automatic updates: off"
-codync-host --version              # 2.53.0 (or the {VERSION} the user chose)
+codync-host update --status        # "Automatic updates: on"
+codync-host --version              # 2.57.2 or newer
 ```
 
 Names (never values) the running service sees:
@@ -398,9 +394,10 @@ and `100.x` address) first, then LAN addresses, which the firewall blocks.
   Step 7 plist block; then restart (Step 7).
 - **After `codync-host install`** (PATH change, moved binary): Linux needs
   nothing more; macOS needs the Step 7 plist block and a restart.
-- **Upgrading past 2.53.0:** only when the user decides to take the bot-folder
-  migration. Check `codync-host update --status` stays `off` afterwards if
-  they want to stay on the new release.
+- **Updates:** automatic (Step 8). To update now instead of waiting for the
+  daily check: `codync-host update` (it refuses while a bot is working;
+  `--force` skips that check and interrupts the running work, so ask first).
+  Check `codync-host update --status` still says `on` afterwards.
 - **Uninstall:** `codync-host uninstall` (removes the service and restores the
   status line; keeps data), then remove the firewall rule
   (`sudo ufw delete allow in on {TAILSCALE_INTERFACE} to any port {PORT} proto tcp`)
@@ -408,90 +405,79 @@ and `100.x` address) first, then LAN addresses, which the firewall blocks.
   and `{ENV_FILE}`, the binaries in `~/.local/bin`, and `~/.codync` if the user
   wants the data gone.
 
-## Rollback from 2.54.0+
+## Bot workspaces and project links
 
-For a host that already started on 2.54.0 or later and moved its bots. The
-migration wrote every bot config it changed, as it was before, to
-`<data-dir>/backups/bot-projects-<ms>.json` (`<data-dir>` is `CODYNC_HOME`, or
-`~/.codync`). Bot configs live as JSON in the `bots` table of
-`<data-dir>/codync.db`. Needs `jq` and `sqlite3` (with JSON functions, the
-default in current builds), and `$work` holding the installer reviewed in
-Step 3 (download and review it again in a new shell). Do one step at a time
-and show the user each result.
+From 2.54.0 every bot has its own folder, and from 2.57.2 the folder it used to
+work in stays attached as its project. `<data>` is `CODYNC_HOME`, or
+`~/.codync`. After the migration, per bot:
 
-1. Stop the host from upgrading again, then install the old release over the
-   current one (the installer restarts the service):
+- **Workspace:** the bot's chat runs in `<data>/bots/<id>/workspace` (its
+  `cwd`). Its uploads move to `<data>/bots/<id>/workspace/uploads`.
+- **Projects:** the original folder is the first entry of the bot's
+  `projects` list (`projects: [<original path>]`), its default project.
+  Threads the bot opens work in the project folder.
+- **Linked agent files:** the default project's agent config is symlinked
+  into the workspace, live (edits in the project apply to the next session),
+  for example `CLAUDE.md`, `AGENTS.md`, `.claude/settings.json`,
+  `.claude/settings.local.json`, `.claude/agents/*` and
+  `.codex/config.toml` (Codex reads the latter only in a folder it trusts).
+  `.mcp.json` is not linked: its servers are started in the project folder
+  and handed to the chat's Claude Code session. A file of the bot's own with
+  the same name wins; Codync never overwrites it.
+- **Link record:** `<data>/bots/<id>/project-links.json` lists each link
+  Codync made and its target. Codync only ever removes those links, and only
+  while they still point where it made them; the links are also listed in the
+  workspace's `.git/info/exclude`.
+- **Backup:** before changing anything, the migration writes every bot config
+  and routine it rewrites, as they were, to
+  `<data>/backups/bot-projects-<ms>.json`.
+- **Project folders:** left unchanged. Nothing is moved out of or written
+  into them.
+- **Sessions:** each moved bot's main session is cleared, so it starts a new
+  agent session in its workspace (with a recap of the old one).
 
-   ```bash
-   codync-host update --auto off
-   CODYNC_VERSION=v2.53.0 sh "$work/install.sh" --host-only   # the reviewed Step 3 copy
-   codync-host --version                                       # 2.53.0
-   ```
+The migration runs at host start and records itself in the database's kv
+table as `projects.migrated=1`. Don't count on that flag to skip it: a host
+that already had `projects.migrated=1` set (from an earlier 2.54.0+ start)
+ran the move again on its first start on 2.57.2. Expect the move, the backup
+and the links on the first start of 2.57.2 or newer, whatever the flag says.
 
-2. Stop the service. The rest must run with the host stopped, or it may
-   rewrite the configs while you edit them.
+Check a bot after the first start (needs `jq`; names and paths only, no
+secrets):
 
-   ```bash
-   # Linux
-   systemctl --user stop codync-host
-   # macOS
-   launchctl bootout "gui/$(id -u)/com.pokai.codync.host"
-   ```
+```bash
+data="${CODYNC_HOME:-$HOME/.codync}"
+ls -l "$data"/backups/bot-projects-*.json
+jq '.' "$data/bots/<id>/project-links.json"
+ls -la "$data/bots/<id>/workspace"           # the symlinks point into the project
+```
 
-3. Find the backup (normally one file; if there are several, ask the user
-   which run to restore) and list what it holds:
+Ask the user to open a few bots that work in a repo and confirm they see the
+project's instructions and settings.
 
-   ```bash
-   data="${CODYNC_HOME:-$HOME/.codync}"
-   ls -l "$data"/backups/bot-projects-*.json
-   backup="$data/backups/bot-projects-<ms>.json"     # the one chosen
-   jq -r '.bots[] | "\(.id)\t\(.cwd)"' "$backup"     # bot id, original folder
-   ```
+## Upgrading an older host
 
-4. Generate the SQL that puts each bot's `cwd` back, review it with the user,
-   then apply it:
+- **On 2.53.0** (pinned by earlier versions of this skill, automatic updates
+  off), or **on 2.54.0–2.57.1:** upgrade to 2.57.2 or newer. Don't roll back
+  to 2.53.0; the old rollback procedure is no longer needed.
 
-   ```bash
-   cat > "$work/restore-cwd.jq" <<'EOF'
-   def q: "'" + gsub("'"; "''") + "'";
-   .bots[] | "UPDATE bots SET config = json_set(config, '$.cwd', \(.cwd | q)) WHERE id = \(.id | q);"
-   EOF
-   jq -r -f "$work/restore-cwd.jq" "$backup" > "$work/restore-cwd.sql"
-   cat "$work/restore-cwd.sql"
-   sqlite3 "$data/codync.db" < "$work/restore-cwd.sql"
-   sqlite3 "$data/codync.db" "SELECT id, json_extract(config, '$.cwd') FROM bots WHERE deleted = 0"
-   ```
+  ```bash
+  codync-host update                 # latest release; refuses while a bot is working
+  codync-host --version              # 2.57.2 or newer
+  codync-host update --auto on
+  codync-host update --status        # "Automatic updates: on"
+  ```
 
-5. Move each bot's uploads back from `bots/<id>/workspace/uploads` to
-   `bots/<id>/uploads`, leaving anything already at the destination:
-
-   ```bash
-   for id in $(jq -r '.bots[].id' "$backup"); do
-     src="$data/bots/$id/workspace/uploads"; dst="$data/bots/$id/uploads"
-     [ -d "$src" ] || continue
-     mkdir -p "$dst"
-     for u in "$src"/*; do
-       [ -e "$u" ] || continue
-       if [ -e "$dst/$(basename "$u")" ]; then echo "already there, left: $u" >&2; continue; fi
-       mv "$u" "$dst/"
-     done
-     rmdir "$src" 2>/dev/null || true
-   done
-   ```
-
-6. Start the service again (Linux: `systemctl --user start codync-host`;
-   macOS: the `launchctl bootstrap` line in Step 7) and check
-   `codync-host status` and `codync-host update --status`
-   ("Automatic updates: off"). Ask the user to open a bot and confirm it works
-   in its project folder.
-
-What doesn't come back: the bots' main sessions were cleared, so each bot
-starts a new agent session. The `projects` list and the folder added to
-routines stay in the stored data; 2.53.0 ignores them. The database stays
-at schema 14 (2.53.0 opens a newer schema without migrating it), and the
-migration is recorded as done, so a later upgrade to 2.54.0+ won't move the
-bots again. Leave `bots/<id>/workspace` folders in place unless the user wants
-them removed.
+  `codync-host update --force` skips the "a bot is working" check and
+  interrupts that work; ask the user before using it. If `update` refuses the
+  binary (not a standalone install), re-run the Step 3 installer instead.
+- On the first start of the new release the migration runs (see
+  [Bot workspaces and project links](#bot-workspaces-and-project-links)),
+  including on a host whose kv already says `projects.migrated=1`. Then run
+  the checks there and Step 9.
+- A host that was rolled back to 2.53.0 with this skill's earlier rollback
+  steps may have several `bot-projects-*.json` backups; the newest one is from
+  the latest migration. Leave older ones in place.
 
 ## Reporting problems with this skill
 
