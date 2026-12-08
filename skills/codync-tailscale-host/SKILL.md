@@ -332,6 +332,9 @@ and installs a newer release by itself, only while no bot is working. The
 download is checked against the release's SHA-256 before the binary is
 swapped, and the service is restarted on the new binary. On macOS the
 updater keeps the LaunchAgent plist, so the Step 7 variables survive it.
+This applies to standalone hosts only: a host running from inside
+`Codync.app` doesn't update itself (see
+[Upgrading an older host](#upgrading-an-older-host)).
 
 Tell the user what that means: new host releases run without a review step,
 and a release may migrate bots again (as 2.54.0+ did) at its first start.
@@ -437,10 +440,25 @@ work in stays attached as its project. `<data>` is `CODYNC_HOME`, or
   agent session in its workspace (with a recap of the old one).
 
 The migration runs at host start and records itself in the database's kv
-table as `projects.migrated=1`. Don't count on that flag to skip it: a host
-that already had `projects.migrated=1` set (from an earlier 2.54.0+ start)
-ran the move again on its first start on 2.57.2. Expect the move, the backup
-and the links on the first start of 2.57.2 or newer, whatever the flag says.
+table as `projects.migrated=1`, and it is skipped whenever that flag is set
+(`crate::hub::once::once`, the same key since 2.54.0). Read the flag before
+upgrading to know which case applies (host stopped or not, read-only):
+
+```bash
+sqlite3 -readonly "${CODYNC_HOME:-$HOME/.codync}/codync.db" \
+  "SELECT k, v FROM kv WHERE k LIKE 'projects.%'"
+```
+
+- **No `projects.migrated` row** (a host on 2.53.0 or older that never
+  started 2.54.0+, or a 2.54.0+ start whose move failed and is retried at each
+  start): the first start of the new release moves the bots, writes the
+  backup and makes the links.
+- **`projects.migrated=1`** (the move already ran on 2.54.0+): nothing moves
+  again. A host that was put back on 2.53.0 with this skill's earlier rollback
+  steps keeps its bots working directly in their project folders (`cwd` = the
+  repo, `projects` empty), as before the upgrade, with no new backup; this was
+  seen on 2.53.0 → 2.58.3. Other one-time steps still run (for example
+  `project_settings.migrated`, logged in `host.log`).
 
 Check a bot after the first start (needs `jq`; names and paths only, no
 secrets):
@@ -469,12 +487,41 @@ project's instructions and settings.
   ```
 
   `codync-host update --force` skips the "a bot is working" check and
-  interrupts that work; ask the user before using it. If `update` refuses the
-  binary (not a standalone install), re-run the Step 3 installer instead.
-- On the first start of the new release the migration runs (see
-  [Bot workspaces and project links](#bot-workspaces-and-project-links)),
-  including on a host whose kv already says `projects.migrated=1`. Then run
-  the checks there and Step 9.
+  interrupts that work; ask the user before using it. If `update` refuses a
+  Homebrew binary, use `brew upgrade` as its message says.
+- **macOS host inside `Codync.app`** (the service runs
+  `/Applications/Codync.app/Contents/Resources/codync-host`, as when the
+  desktop app set the host up): `codync-host update` refuses with "this host
+  belongs to the Codync app; update the app from Settings > Updates", and
+  `--auto on` has no effect, since only standalone binaries update themselves
+  (`host/src/update/install.rs`). Either update through the desktop app, or
+  replace the bundle by hand:
+
+  ```bash
+  work="$(mktemp -d)"; cd "$work"
+  gh release download {VERSION} -R leepokai/Codync -p codync-macos.zip   # or the latest
+  shasum -a 256 codync-macos.zip     # compare with the asset digest on the release page
+  ditto -x -k codync-macos.zip app
+  codesign --verify --deep --strict app/Codync.app && spctl -a -vv app/Codync.app
+  app/Codync.app/Contents/Resources/codync-host --version   # 2.57.2 or newer
+  launchctl bootout "gui/$(id -u)/com.pokai.codync.host"
+  # wait until `launchctl print gui/$(id -u)/com.pokai.codync.host` fails, then
+  # back up codync.db* and the plist, and move the old app aside:
+  mv /Applications/Codync.app "$work/Codync-old.app"
+  ditto app/Codync.app /Applications/Codync.app
+  launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/com.pokai.codync.host.plist
+  ```
+
+  There is no `codync-macos.zip.sha256` asset (only the `.dmg` has one); use
+  the digest GitHub shows for the zip. The desktop app re-runs
+  `codync-host install` after its own updates, which rewrites the plist to
+  stock and drops the Step 7 variables: re-apply Step 7 after each app update.
+  To get unattended updates instead, switch to a standalone host (Step 3) and
+  keep the desktop app closed, since an opened app points the service back at
+  its bundled binary.
+- Before the first start of the new release, check `projects.migrated`
+  (see [Bot workspaces and project links](#bot-workspaces-and-project-links)):
+  it decides whether the bots move. Then run the checks there and Step 9.
 - A host that was rolled back to 2.53.0 with this skill's earlier rollback
   steps may have several `bot-projects-*.json` backups; the newest one is from
   the latest migration. Leave older ones in place.
