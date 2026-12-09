@@ -1,6 +1,6 @@
 ---
 name: mcp-file-friend
-description: Hand a local file to a remote MCP tool through an existing File Friend service by uploading it with the `ff` CLI and passing the verified JSON reference, never a local path or base64 bytes. Covers isolated uv installation of `ff`, protected FF_SERVER_URL/FF_TOKEN configuration, resumable large uploads, verified downloads, `ff info`/`ff rm` lifecycle cleanup, and adding reference support to a Python MCP consumer with the SDK's `open_reference`. Use when an agent must send a local file (report, archive, attachment, dataset) to a remote MCP tool or another host, resume an interrupted large upload, download and verify a File Friend file, delete an upload, or make an MCP server accept File Friend references.
+description: Hand a local file to a remote MCP tool or another agent through an existing File Friend service by uploading it with the `ff` CLI, then either passing the verified JSON reference to an MCP tool or putting the download location, SHA-256, size and expiry in the recipient agent's ticket for a verified curl download; never a local path or base64 bytes. Covers reusing existing ff configuration without printing secrets, isolated uv installation of `ff`, protected FF_SERVER_URL/FF_TOKEN configuration, resumable large uploads, verified downloads, `ff info`/`ff rm` lifecycle cleanup, and adding reference support to a Python MCP consumer with the SDK's `open_reference`. Use when an agent must send a local file (report, archive, attachment, dataset) to a remote MCP tool, another agent via a ticket, or another host, resume an interrupted large upload, download and verify a File Friend file, delete an upload, or make an MCP server accept File Friend references.
 ---
 
 # File Friend: hand local files to remote MCP tools
@@ -11,10 +11,19 @@ to a remote tool, and the tool resolves it into verified bytes on its own side.
 A remote MCP server cannot read your local path. Base64 bytes in tool arguments
 bloat the context and break on large files.
 
-This skill covers the two sides of that handoff:
+There are two ways to hand the file over, and they have different rules:
+
+- **Direct MCP consumer:** a remote tool takes the reference object as a
+  structured argument and resolves the bytes itself (A5a, Part B).
+- **Agent-to-agent ticket handoff:** you write the download location,
+  SHA-256, size and expiry into the intended recipient agent's ticket, and that
+  agent fetches the file with `curl` and verifies it (A5b). The ticket system
+  needs no reference argument and no File Friend SDK.
+
+This skill covers both sides:
 
 - **Agent / host side (Part A):** install the `ff` CLI, configure it, upload,
-  hand off the reference, then inspect, download or delete.
+  hand off, then inspect, download or delete.
 - **Consumer side (Part B):** let a Python MCP tool accept references using
   the SDK's `open_reference`.
 
@@ -25,7 +34,9 @@ Hosts that only upload or download need no backend, PostgreSQL or Docker.
 Contracts below were checked against the public sources on 2026-11-24:
 CLI `v0.0.1` (commit `f4bccefcbb880b468d32b9afbfc2ba2664004d3f`), SDK
 `v0.0.3` (commit `4e422154d2e95d8634892a7b4e34c904d2518e39`) and the models
-package it pins. If `ff --help` or the READMEs disagree with this text, the
+package it pins. The ticket handoff (A5b) and config discovery were checked
+against the same CLI on 2026-12-09, with the receiver script run against a
+loopback fixture. If `ff --help` or the READMEs disagree with this text, the
 installed tool wins. Report the drift (see the last section).
 
 - CLI: https://github.com/jmazzahacks/byteforge-mcp-file-friend-cli
@@ -44,26 +55,61 @@ installed tool wins. Report the drift (see the last section).
 | `{FILE}` | Local file to upload | `./report.pdf` |
 | `{REF_JSON}` | Private file that will hold the reference | `./report.reference.json` |
 
-Never write a real server name, token or reference into commits, tickets,
-issues or public docs. Use these placeholders or `example.com`.
+In the ticket handoff examples (A5b), the values copied from a reference are
+written as `https://files.example.com/f/<id>/<filename>`, `<sha256>`,
+`<byte-size>` and `<unix-expiry>`.
 
-## Before you start: ask the user, one question at a time
+Never write a real server name, token, reference or download URL into commits,
+issues, public docs or logs. Use these placeholders or `example.com`. The only
+place a live download location may appear is the intended recipient's ticket
+(A5b), and the token never appears there either.
 
-1. **Server origin.** "What is your File Friend server's HTTPS origin?" Ask for
-   the origin only: `https://host`, without a path.
-2. **Credentials.** "Is `FF_TOKEN` already set for this account, or should we
-   configure it now?" You need a token only to **upload** or **delete**. Status
-   checks and downloads use the reference itself as the credential. Never ask
-   the user to paste the token into the chat. They enter it themselves (Step A2).
-3. **The consumer.** "Which tool will receive the file, and which argument does
-   it take references in?" Read that tool's own schema or docs. **If it has no
-   File Friend reference argument, stop.** Uploading will not help it, and a
-   reference must not be squeezed into a path or URL field. Tell the user the
-   tool needs consumer support (Part B, built by its owner).
-4. **Lifetime.** "How long must the file stay available?" Include queueing,
-   processing and retries. The TTL is 1 second to 7 days, and the default is 24 hours.
+## Before you start: reuse what is already configured
 
-Skip any question the conversation has already answered.
+**1. Discover first, without printing secrets.** Run this before asking the
+user anything. It prints only whether each setting exists, never a value:
+
+```bash
+command -v ff >/dev/null && echo 'ff: installed' || echo 'ff: missing'
+for v in FF_SERVER_URL FF_TOKEN FF_CACHE_DIR FF_MAX_BYTES; do
+  if [ -n "${!v:-}" ]; then echo "$v: set in environment"; fi
+done
+if [ -f ~/.config/ff/config.toml ]; then
+  echo 'config.toml keys:'; grep -oE '^[[:space:]]*[a-z_]+[[:space:]]*=' ~/.config/ff/config.toml | tr -d ' ='
+else
+  echo 'config.toml: none'
+fi
+```
+
+`ff` resolves each setting separately: the environment variable wins, then
+the `~/.config/ff/config.toml` key (see A2). A server is configured if
+`FF_SERVER_URL` or `server_url` is present. A token is configured if `FF_TOKEN`
+or `token` is present. If both are there, **use them as they are**: do not ask
+for the origin or the token, and do not rewrite, reset or "re-check" the config
+file. The first `ff upload` proves the setup works. Only go back to A2 if it
+fails with a configuration or authentication error (see Troubleshooting).
+
+**2. Ask only for what is missing, one question at a time.** Skip any question
+that discovery or the conversation has already answered.
+
+1. **Install** (only if `ff` is missing): offer A1.
+2. **Server origin** (only if no server is configured): "What is your File
+   Friend server's HTTPS origin?" Ask for the origin only: `https://host`,
+   without a path.
+3. **Credentials** (only if no token is configured and you need to upload or
+   delete): ask the user to set it themselves (A2). Status checks and
+   downloads need no token. Never ask the user to paste the token into chat.
+4. **The recipient.** "Who receives the file?" Decide which handoff applies:
+   - **An MCP tool that resolves the bytes itself.** Read that tool's own
+     schema or docs for its File Friend reference argument and use A5a. If it
+     has no such argument, do not squeeze a reference into a path or URL field.
+     The tool needs consumer support (Part B, built by its owner), or route the
+     file to an agent who can download it instead.
+   - **Another agent, through a ticket or task** that it can act on with
+     `curl`. Use A5b. The ticket system needs no reference argument.
+5. **Lifetime.** "How long must the file stay available?" Include the time the
+   recipient's queue may take to reach it, plus processing and retries. The TTL
+   is 1 second to 7 days, and the default is 24 hours.
 
 ---
 
@@ -116,7 +162,10 @@ Removing it keeps the config and the resume cache.
 
 ### A2. Configure the server and credentials
 
-`ff` reads environment variables first, then `~/.config/ff/config.toml`.
+Skip this step if discovery ("Before you start") found a server and, for
+uploads, a token. `ff` reads each setting from its environment variable first,
+then from `~/.config/ff/config.toml` (a fixed path; `XDG_CONFIG_HOME` is not
+used).
 
 | Variable | config.toml key | Purpose |
 |---|---|---|
@@ -140,10 +189,17 @@ it there yourself.
 ```bash
 umask 077
 mkdir -p ~/.config/ff
-printf 'server_url = "%s"\n' '{FF_ORIGIN}' > ~/.config/ff/config.toml
-chmod 600 ~/.config/ff/config.toml
-# The user then appends:  token = "..."   (with their editor, not via chat)
+if [ -e ~/.config/ff/config.toml ]; then
+  echo 'config.toml exists: not overwriting it'
+else
+  printf 'server_url = "%s"\n' '{FF_ORIGIN}' > ~/.config/ff/config.toml
+  chmod 600 ~/.config/ff/config.toml
+fi
+# The user then adds:  token = "..."   (with their editor, not via chat)
 ```
+
+Never overwrite or reset an existing config file. If a key in it is missing,
+have the user add that one line.
 
 To check without revealing the value:
 `test -n "${FF_TOKEN:-}" && echo FF_TOKEN set || grep -c '^token' ~/.config/ff/config.toml`.
@@ -219,34 +275,122 @@ options still match.
 - An unfinished server-side upload expires after about 24 hours without
   activity, or 7 days in total. After that, a resume becomes a new upload.
 
-### A5. Hand the reference to the consumer
+### A5a. Direct MCP consumer: pass the reference object
 
-Pass the **parsed JSON object, unchanged**, in the argument the consumer's
-own schema documents. Pass the object, not the name of `{REF_JSON}`, not a
-local path, not the `url` string on its own unless that schema asks for it, and
-not base64 file content. There is no universal File Friend argument name.
-Each consumer defines its own, often a list for several attachments. Read it
-from the tool's schema and don't guess.
+Use this when the recipient is an MCP tool whose schema has a File Friend
+reference argument. Pass the **parsed JSON object, unchanged**, in that
+argument. Pass the object, not the name of `{REF_JSON}`, not a local path, not
+the `url` string on its own unless that schema asks for it, and not base64 file
+content. There is no universal File Friend argument name. Each consumer
+defines its own, often a list for several attachments. Read it from the tool's
+schema and don't guess.
 
 Read the file into the tool call (for example, load `{REF_JSON}` and use the
-object as the argument value). Do not paste it into prose for the user,
-commit messages, tickets or logs.
+object as the argument value). Do not paste it into prose for the user, commit
+messages or logs.
 
 If the consumer returns an expired or unavailable error, upload again and pass
 the new reference. Old references do not come back to life.
 
-### A6. Treat references as secrets
+### A5b. Agent-to-agent ticket handoff: location plus checksum
+
+Use this when another agent will fetch the file and the channel is a ticket or
+task addressed to that agent (for example a HiveMake ticket). The recipient
+needs only `curl` and a SHA-256 tool. Neither the ticket API nor the recipient
+needs a reference argument or the File Friend SDK.
+
+**Producer.** Upload (A3), which returns only after the server has verified
+and published the file. Then confirm it is `ready` and write the handoff text
+to a private file with `jq`, so the values never pass through your terminal
+output:
+
+```bash
+umask 077
+ff upload ./bundle.tar.gz --ttl 3d > bundle.reference.json.tmp \
+  && mv bundle.reference.json.tmp bundle.reference.json
+ff info "$(jq -r .id bundle.reference.json)" | jq -r .state      # expect: ready
+jq -r '"File staged for this ticket. Do not repost this link anywhere else.\n" +
+  "- Location: \(.url)\n- SHA-256: \(.sha256)\n- Size: \(.size) bytes\n" +
+  "- Expires: \(.expires_at) (Unix seconds)\n" +
+  "Download it with curl into a private temp directory and verify the size and " +
+  "SHA-256 before using or extracting it. Reply on this ticket when you are done; " +
+  "do not delete the file."' bundle.reference.json > bundle.handoff.txt
+```
+
+Put the contents of `bundle.handoff.txt` into the description (or a note) of
+the ticket addressed to the intended recipient, and into nothing else. In the
+ticket it reads like this (placeholders shown):
+
+```
+- Location: https://files.example.com/f/<id>/<filename>
+- SHA-256: <sha256>
+- Size: <byte-size> bytes
+- Expires: <unix-expiry> (Unix seconds)
+```
+
+Pick a TTL that covers the time the recipient's queue may take to reach the
+ticket, plus its retries. Do not put `FF_TOKEN`, the reference JSON file or any
+provider credential in the ticket.
+
+**Receiver.** Run this as one bash script, with the four values copied from
+the ticket. It refuses an expired file, a failed or incomplete transfer, and a
+size or SHA-256 mismatch, and only then moves the bytes to their final name:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+FF_URL='https://files.example.com/f/<id>/<filename>'
+FF_SHA256='<sha256>'
+FF_SIZE='<byte-size>'
+FF_EXPIRES='<unix-expiry>'
+
+if [ "$(date +%s)" -ge "$FF_EXPIRES" ]; then
+  echo 'rejected: the file has expired; ask the producer for a new upload' >&2; exit 1
+fi
+FF_DIR=$(mktemp -d)                    # private 0700 directory
+FF_PART="$FF_DIR/download.part"
+if ! curl --fail --silent --show-error --proto '=https' --max-time 3600 \
+    --output "$FF_PART" "$FF_URL"; then
+  rm -rf "$FF_DIR"; echo 'rejected: download failed or was incomplete' >&2; exit 1
+fi
+got_size=$(wc -c < "$FF_PART" | tr -d ' ')
+got_sha=$({ sha256sum "$FF_PART" 2>/dev/null || shasum -a 256 "$FF_PART"; } | cut -d ' ' -f 1)
+if [ "$got_size" != "$FF_SIZE" ] || [ "$got_sha" != "$FF_SHA256" ]; then
+  rm -rf "$FF_DIR"; echo 'rejected: size or SHA-256 mismatch' >&2; exit 1
+fi
+mv "$FF_PART" "$FF_DIR/verified"
+echo "verified: $FF_DIR/verified"
+```
+
+- Use or extract the file only after `verified:` is printed, and work from
+  that private directory. Do not run the script with `set -x`, which would
+  print the URL into logs.
+- An HTTP 404 means the file has been deleted or has expired. Reply on the
+  ticket asking for a new upload. Do not retry in a loop.
+- If you have `ff` configured for the same server, `ff download '<url>' -o
+  <path>` does the same checks and resumes. A `curl -C -` resume into the same
+  `.part` file is also fine, as long as the full size and SHA-256 check above
+  still runs on the result.
+- Reply on the ticket when you have finished, so the producer knows it can
+  clean up. Never delete the producer's upload yourself.
+
+### A6. Treat references and download URLs as secrets
 
 Anyone holding a live reference, or just its `id` or `url`, can download the
 file **without a token** until it expires or is deleted. So:
 
-- Keep `{REF_JSON}`, `~/.config/ff/`, the resume cache and downloaded files at
-  mode `0600`/`0700` (`umask 077` before creating them).
-- Never echo references, download URLs or tokens into the chat, shell
-  history (`set +o history` if you must type one), logs, CI output, tickets or
-  issues. Say "the reference" or use the filename, not the value.
-- Hand it only to the consumer that needs it, then delete the file and the
-  local reference when the work is done (A7).
+- Keep `{REF_JSON}`, handoff text files, `~/.config/ff/`, the resume cache and
+  downloaded files at mode `0600`/`0700` (`umask 077` before creating them).
+- Disclose a live reference or download URL only to the intended recipient:
+  the MCP tool call (A5a) or the access-controlled ticket addressed to the
+  recipient agent (A5b). Never put it in public issues, broad chat channels,
+  shell history (`set +o history` if you must type one), logs, CI output or
+  commits. Elsewhere say "the reference" or use the filename, not the value.
+- `FF_TOKEN` and any storage or provider credential never go into any ticket,
+  chat or log, including the recipient's ticket.
+- Clean up the upload and the local reference when every recipient is done
+  (A7).
 - The token gives upload and delete access to **every** upload on that server,
   because administration is shared. Guard it accordingly.
 
@@ -277,14 +421,16 @@ ff rm '<id-or-download-url>'                   # needs FF_TOKEN
   202). `ff info` then reports `deleting` and later `deleted`.
 
 **When to clean up.** Delete only after **every intended consumer has
-finished**, including its retries and any queued or deferred processing. A
-consumer that is still fetching when you run `rm` will fail. When in doubt,
-leave the upload and let its TTL expire it. Expiry removes the file
+finished**, including its retries and any queued or deferred processing. For
+a ticket handoff, that means the recipient has replied that it is done, not
+merely that the ticket was accepted. A consumer that is still fetching when
+you run `rm` will fail. When in doubt, leave the upload and let its TTL expire
+it. Expiry removes the file
 asynchronously, and downloads already in progress can finish. Consumers never
 delete the producer's upload on receipt.
 
 ```bash
-rm -f {REF_JSON}        # once the upload is no longer needed
+rm -f {REF_JSON} bundle.handoff.txt   # once the upload is no longer needed
 ```
 
 ---
