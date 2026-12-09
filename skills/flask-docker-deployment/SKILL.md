@@ -425,9 +425,23 @@ cp example.env .env
 ```bash
 # CR_PAT must be in the shell environment — build-publish.sh reads $CR_PAT
 # directly. Do NOT put it in .env; see Step 4 for why.
-export CR_PAT=ghp_your_github_personal_access_token
+# Never type the token literally on a command line (shell history) or paste it
+# into ~/.zshrc / ~/.bashrc. Read it without echo instead:
+{ set +x; } 2>/dev/null
+printf 'GitHub PAT: '; read -rs CR_PAT; echo; export CR_PAT
+```
 
-# Persist for future shells by adding the same line to ~/.zshrc (or ~/.bashrc).
+To persist it across shells, keep the token in a file only you can read (or
+in a secret manager: `pass`, `op read`, `secret-tool lookup`, …) and have the
+rc file load it, so the rc file itself never contains the token:
+```bash
+# One-time: store the token in a 0600 file (prompted, not echoed, not in history)
+( umask 077; { set +x; } 2>/dev/null; mkdir -p ~/.config
+  printf 'GitHub PAT: '; read -rs tok; echo; printf '%s' "$tok" > ~/.config/cr_pat )
+
+# In ~/.zshrc or ~/.bashrc (`read` keeps the value out of xtrace output,
+# unlike CR_PAT="$(cat ...)", which traces the expanded token):
+[ -r ~/.config/cr_pat ] && { read -r CR_PAT < ~/.config/cr_pat || :; export CR_PAT; }
 ```
 
 Skip this if the project has no private GitHub dependencies (no `--secret id=cr_pat,env=CR_PAT` in `build-publish.sh`).
@@ -487,23 +501,59 @@ If PID 1 is `sh`, SIGTERM is being swallowed and every rotation severs in-flight
 
 The secret-mount + scrub RUN in the Dockerfile self-verifies at build time —
 if any token byte survives in site-packages, the build fails. Still, prove
-all three post-build surfaces are clean before publishing:
+all three post-build surfaces are clean before publishing. Run this with the
+same `CR_PAT` that was used for the build. It prints only fixed
+`PASS` / `FAIL` / `ERROR` lines, never the matching Env entry, history line or
+file path (any of which would print the token exactly when it leaked), and it
+never puts the token on a command line or into a container's `Config.Cmd`:
+the token reaches `grep` only through a here-string / stdin. Exit status:
+0 = all clean, 1 = a leak was found, 2 = a check could not run.
 
 ```bash
-# 1. .Config.Env — should print NOTHING. If it prints CR_PAT=..., an
-#    `ENV CR_PAT=...` line snuck back into the Dockerfile.
-docker inspect {project}:test --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -i CR_PAT
+(
+  { set +x; } 2>/dev/null   # never trace lines that expand the token
+  img={project}:test
+  if [ -z "${CR_PAT:-}" ]; then
+    echo "ERROR  CR_PAT is unset or empty: export the token used for the build and re-run"
+    exit 2
+  fi
+  # Pattern comes from fd 3 (a here-string), never from argv.
+  has_token() { grep -qF -f /dev/fd/3 3<<<"$CR_PAT"; }
+  fail=0; err=0
 
-# 2. docker history — should print 0. If it prints a non-zero count, the
-#    Dockerfile is back on `ARG CR_PAT` + `--build-arg` (which records the
-#    value in every layer that consumes it, readable by anyone who can pull).
-docker history --no-trunc {project}:test | grep -c "$CR_PAT"
+  # 1. .Config.Env: an `ENV CR_PAT=...` line crept back into the Dockerfile.
+  if ! out=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$img" 2>/dev/null); then
+    echo "ERROR  Config.Env: docker inspect failed (image missing?)"; err=1
+  elif grep -q '^CR_PAT=' <<<"$out" || has_token <<<"$out"; then
+    echo "FAIL   Config.Env: CR_PAT is baked into the image environment"; fail=1
+  else
+    echo "PASS   Config.Env"
+  fi
 
-# 3. site-packages metadata — should print NOTHING. If it prints paths, the
-#    Dockerfile is missing the direct_url.json / METADATA scrub, and pip's
-#    install records still contain the resolved tokenized URL.
-docker run --rm --entrypoint sh {project}:test -c \
-    "grep -rl '$CR_PAT' /usr/local/lib/python3.13/site-packages 2>/dev/null"
+  # 2. docker history: the Dockerfile is back on `ARG CR_PAT` + `--build-arg`,
+  #    which records the value in every layer that consumes it.
+  if ! out=$(docker history --no-trunc --format '{{.CreatedBy}}' "$img" 2>/dev/null); then
+    echo "ERROR  history: docker history failed"; err=1
+  elif has_token <<<"$out"; then
+    echo "FAIL   history: token recorded in image history"; fail=1
+  else
+    echo "PASS   history"
+  fi
+
+  # 3. site-packages metadata: the direct_url.json / METADATA scrub is missing
+  #    and pip's install records still hold the tokenized URL. The token goes
+  #    in on stdin; the container command is a fixed string.
+  docker run --rm -i --network none --entrypoint sh "$img" \
+      -c 'grep -rqsF -f - /usr/local/lib/python3.13/site-packages' \
+      <<<"$CR_PAT" >/dev/null 2>&1
+  case $? in
+    0) echo "FAIL   site-packages: token found in installed package metadata"; fail=1 ;;
+    1) echo "PASS   site-packages" ;;
+    *) echo "ERROR  site-packages: scan could not run (image, path or docker error)"; err=1 ;;
+  esac
+
+  if [ "$fail" = 1 ]; then exit 1; elif [ "$err" = 1 ]; then exit 2; fi
+)
 ```
 
 **If a token was ever baked into a previously published image**, fixing the
@@ -592,7 +642,9 @@ docker run -e DB_HOST=db.example.com -e DB_PASSWORD=secret ...
 
 **Login:**
 ```bash
-echo $CR_PAT | docker login ghcr.io -u USERNAME --password-stdin
+( { set +x; } 2>/dev/null   # keep the token out of xtrace output
+  [ -n "${CR_PAT:-}" ] || { echo "CR_PAT is unset or empty" >&2; exit 1; }
+  printf '%s' "$CR_PAT" | docker login ghcr.io -u USERNAME --password-stdin )
 ```
 
 **Registry URL format:**
@@ -635,11 +687,19 @@ chmod +x build-publish.sh
 
 ### Private dependency installation fails
 ```bash
-# Verify CR_PAT is set
-echo $CR_PAT
+# Never echo the token to check it. These print only fixed messages, and the
+# subshell restores your shell's tracing state afterwards.
 
-# Test GitHub access
-curl -H "Authorization: token $CR_PAT" https://api.github.com/user
+# Verify CR_PAT is set (works under `set -u` too)
+( { set +x; } 2>/dev/null
+  if [ -n "${CR_PAT:-}" ]; then echo "CR_PAT is set"; else echo "CR_PAT is MISSING or empty"; fi )
+
+# Test GitHub access: the header goes to curl on stdin (-H @-), not in argv,
+# and only the HTTP status is printed (200 = valid, 401 = bad or expired token)
+( { set +x; } 2>/dev/null
+  [ -n "${CR_PAT:-}" ] || { echo "CR_PAT is MISSING or empty"; exit 1; }
+  printf 'Authorization: token %s\n' "$CR_PAT" \
+    | curl -sS -o /dev/null -w 'GitHub API: HTTP %{http_code}\n' -H @- https://api.github.com/user )
 ```
 
 ### Container won't start
@@ -685,7 +745,8 @@ The registry did not give a clear "not found", so the script stops rather than r
 
 **User runs:**
 ```bash
-export CR_PAT=ghp_abc123
+# CR_PAT loaded from ~/.config/cr_pat by the rc file; never a literal token
+# (see "Export the build-time token")
 ./build-publish.sh
 ```
 
