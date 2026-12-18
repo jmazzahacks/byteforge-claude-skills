@@ -34,6 +34,29 @@ A skill that provides a standardized pattern for setting up PostgreSQL databases
 
 ---
 
+### pgvector-setup
+
+A skill for adding vector similarity search to PostgreSQL with [pgvector](https://github.com/pgvector/pgvector) and keeping it reliable in production. It builds on `postgres-setup` and takes its scope from [pgvector in Production](https://xahidex.com/blog/pgvector-in-production) by Jahidul Islam, with technical details checked against the official documentation.
+
+**What it creates:**
+- `documents` and `document_chunks` tables, with the embedding model recorded on every row
+- `src/{project_name}/vector_store.py` - Dataclass models, atomic document saves and filtered search
+- `dev_scripts/build_vector_index.py` - Concurrent HNSW build and rebuild that recovers from interrupted builds
+- `dev_scripts/check_vector_recall.py` - Compares approximate results with exact search
+
+**Features:**
+- ✅ Guides the choice of column type (`vector`/`halfvec`), distance metric with matching operator class, and HNSW, IVFFlat or no index
+- ✅ Filtered queries that fill their `LIMIT`, and distance cutoffs that don't slow down on pgvector 1.0
+- ✅ Query settings scoped with `SET LOCAL`, safe behind transaction poolers
+- ✅ Tenant isolation with partitioning or row-level security, including the table-owner bypass
+- ✅ Side-by-side embedding-model migration with a resumable backfill and a rollback path
+- ✅ Monitoring, vacuum, upgrade (0.8 to 1.0), quantization and troubleshooting references
+- ✅ Templates tested on pgvector 1.0.0 and 0.8.7
+
+[View full pgvector-setup documentation →](./skills/pgvector-setup/SKILL.md)
+
+---
+
 ### python-lib-setup
 
 A skill that provides a modern, standardized pattern for setting up Python libraries for PyPI publishing or private GitHub distribution.
@@ -617,6 +640,7 @@ byteforge-claude-skills/
 │   └── marketplace.json
 ├── skills/                      # All skills
 │   ├── postgres-setup/
+│   ├── pgvector-setup/
 │   ├── python-lib-setup/
 │   ├── flask-smorest-api/
 │   ├── flask-docker-deployment/
