@@ -14,6 +14,9 @@ Use this skill when:
 - You want a clean separation between schema definition (SQL) and setup logic (Python)
 - You want consistent environment variable patterns
 
+For embeddings, semantic search or RAG retrieval, run this skill first (including
+the Step 7 driver), then continue with `pgvector-setup`.
+
 ## What This Skill Creates
 
 1. **`database/schema.sql`** - SQL schema with table definitions
@@ -726,16 +729,18 @@ class Database:
 
 ### pgvector — optional opt-in
 
-If the project uses pgvector, register the type once per connection so query results come back as numpy arrays / lists. The cheapest hook is right after `_check_alive` inside `get_connection`, on the freshly-validated conn:
+If the project needs vector search, use the `pgvector-setup` skill after this one. It covers the extension install, schema, indexes, filtered search and recall checks, and its templates work with this driver unchanged, with no type registration.
+
+Register the type only if the project reads embeddings back into Python. Add `pgvector` to `requirements.txt`. From pgvector-python 0.5, values come back as `Vector` objects (`.to_list()` or `.to_numpy()` to convert); older versions return NumPy arrays. The cheapest hook is right after `_check_alive` inside `get_connection`, on the freshly-validated conn:
 
 ```python
 from pgvector.psycopg2 import register_vector
 # ...
 self._check_alive(conn)
-register_vector(conn, globally=True)  # opt-in; remove this line if pgvector is not used
+register_vector(conn, globally=True)  # opt-in; only if embeddings are read back
 ```
 
-Skip this block entirely if pgvector is not in use.
+Otherwise skip this block entirely.
 
 ### Example usage
 
