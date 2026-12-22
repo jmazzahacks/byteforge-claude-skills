@@ -1,4 +1,4 @@
-# CLAUDE.md
+# AGENTS.md
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
@@ -33,7 +33,7 @@ byteforge-claude-skills/          # Monorepo root
 │   │   └── SKILL.md            # Skill instructions that expand when invoked
 │   └── {future-skill}/
 │       └── SKILL.md
-├── CLAUDE.md                    # This file
+├── AGENTS.md                    # This file
 └── README.md                    # User-facing documentation
 ```
 

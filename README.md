@@ -303,14 +303,15 @@ A skill that scaffolds a multi-repo Python workspace with shared models library,
 
 **What it creates:**
 - Directory skeleton under `{project}/` with sub-project directories
-- Root `CLAUDE.md` describing each sub-project and which skills to use
+- Root `AGENTS.md` describing each sub-project and which skills to use
 - Workspace and per-sub-project `.gitignore` files, including Linux venv `lib64` symlink and uv root `.lock` exclusions
 - Next-steps documentation for running existing skills
 
 **Features:**
 - ✅ Multi-repo workspace layout (models, core, backend)
 - ✅ Optional sub-projects (scripts, API clients, frontend)
-- ✅ Root CLAUDE.md with dependency chain and setup instructions
+- ✅ Root AGENTS.md with dependency chain and setup instructions
+- ✅ Existing `CLAUDE.md` files are never overwritten; offers to move their contents into `AGENTS.md`
 - ✅ References existing skills for actual code generation
 - ✅ Celery + Redis option for background tasks
 - ✅ License selection (Proprietary, MIT, O'Saasy)
@@ -320,7 +321,7 @@ A skill that scaffolds a multi-repo Python workspace with shared models library,
 2. **Multi-Repo Pattern** - Each sub-project is independent with its own venv and git
 3. **Dependency Chain** - Models → Core → Backend, clearly documented
 4. **Skill Composition** - Tells users which skills to run next in each directory
-5. **Convention Enforcement** - CLAUDE.md encodes project conventions upfront
+5. **Convention Enforcement** - AGENTS.md encodes project conventions upfront
 
 [View full python-project-scaffold documentation →](./skills/python-project-scaffold/SKILL.md)
 
@@ -655,7 +656,7 @@ byteforge-claude-skills/
 │   ├── uv-supply-chain-hardening/
 │   ├── codync-tailscale-host/
 │   └── mcp-file-friend/
-├── CLAUDE.md                    # Development guide
+├── AGENTS.md                    # Development guide
 └── README.md                    # This file
 ```
 
@@ -683,7 +684,7 @@ Skills in this repository codify proven patterns from real-world projects, not e
 - **Well-documented** - Clear instructions and examples
 - **Best-practice focused** - Proven patterns only
 
-See [CLAUDE.md](./CLAUDE.md) for detailed contribution guidelines.
+See [AGENTS.md](./AGENTS.md) for detailed contribution guidelines.
 
 ## License
 

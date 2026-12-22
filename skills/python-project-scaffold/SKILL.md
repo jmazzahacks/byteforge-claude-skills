@@ -1,23 +1,23 @@
 ---
 name: python-project-scaffold
-description: Scaffold a multi-repo Python workspace with models library, core library, Flask backend, and optional sub-projects. Creates directory structure and root CLAUDE.md describing each sub-project and which skills to use next. Use when starting a new Python project, setting up a multi-repo workspace, or scaffolding a project skeleton.
+description: Scaffold a multi-repo Python workspace with models library, core library, Flask backend, and optional sub-projects. Creates directory structure and root AGENTS.md describing each sub-project and which skills to use next. Use when starting a new Python project, setting up a multi-repo workspace, or scaffolding a project skeleton.
 ---
 
 # Python Project Scaffold
 
-This skill creates a multi-repo workspace skeleton for a new Python project. It sets up the directory structure and a root `CLAUDE.md` that describes each sub-project's purpose, how they connect, and which existing skills to run next. No application code is generated — actual code generation is deferred to existing skills.
+This skill creates a multi-repo workspace skeleton for a new Python project. It sets up the directory structure and a root `AGENTS.md` that describes each sub-project's purpose, how they connect, and which existing skills to run next. No application code is generated — actual code generation is deferred to existing skills.
 
 ## When to Use This Skill
 
 Use this skill when:
 - Starting a brand-new Python project from scratch
 - You want the standard multi-repo workspace layout (models lib, core lib, Flask backend)
-- You want a root CLAUDE.md that guides future development with existing skills
+- You want a root AGENTS.md that guides future development with existing skills
 
 ## What This Skill Creates
 
 1. **Directory skeleton** — empty sub-project directories under `{project}/`
-2. **`{project}/CLAUDE.md`** — root development guide describing each sub-project and which skills to use
+2. **`{project}/AGENTS.md`** — root development guide describing each sub-project and which skills to use
 3. **A `.gitignore` in each sub-project** — Python/Node ignore patterns, written
    where they actually take effect (the workspace root is deliberately NOT a git
    repo — see Step 4)
@@ -34,7 +34,7 @@ Use this skill when:
      - `{ProjectName}` — PascalCase (e.g., `Arcana`, `TradingBot`)
      - `{PROJECT_NAME}` — UPPER_SNAKE (e.g., `ARCANA`, `TRADING_BOT`)
 
-2. **"Brief project description?"** (one or two sentences for the CLAUDE.md header)
+2. **"Brief project description?"** (one or two sentences for the AGENTS.md header)
 
 3. **"What is the GitHub org or owner?"** (e.g., `jmazzahacks`)
 
@@ -76,9 +76,59 @@ run inside it.
 └── {project}-frontend/         # if Next.js frontend selected
 ```
 
-## Step 3: Create Root CLAUDE.md
+## Step 3: Create Root AGENTS.md
 
-Create `{project}/CLAUDE.md` with the following structure. Replace all `{project}`, `{project_name}`, `{ProjectName}`, and `{PROJECT_NAME}` placeholders with actual values.
+`AGENTS.md` is the project instruction file, shared by Claude Code, Codex and
+other coding agents. Do not create a `CLAUDE.md` in new projects: Claude Code
+v2.1.277 and later reads `AGENTS.md` directly (see the
+[Claude Code memory docs](https://code.claude.com/docs/en/memory)).
+
+### Check for existing instruction files first
+
+Look for `AGENTS.md`, `CLAUDE.md`, `.claude/CLAUDE.md` and `CLAUDE.local.md` in
+`{project}/`, and for the three `CLAUDE` files in the directories above it. The
+user's own `~/.claude/CLAUDE.md` doesn't matter here. **Never overwrite, delete,
+rename or empty any of these files without asking the user.**
+
+- **None exist** — create `{project}/AGENTS.md` from the template below.
+- **`AGENTS.md` exists** — keep its content. Show the user which template
+  sections are missing and ask before adding them.
+- **`CLAUDE.md` is already a symlink to `AGENTS.md`, or imports it with an
+  `@AGENTS.md` line** — leave it alone and work on `AGENTS.md`.
+- **`{project}/CLAUDE.md` or `{project}/.claude/CLAUDE.md` exists with its own
+  content** — by default Claude Code then ignores `AGENTS.md`, so tell the user
+  and ask which they want:
+  1. **Move it into `AGENTS.md`** (recommended) — copy all of its content across,
+     merge it with the template, and resolve any contradictions with the user.
+     Adjust relative `@path` imports if the file's directory changes. Show the
+     result, and remove the old file only once the user confirms.
+  2. **Keep both** — add an `@AGENTS.md` line at the top of `CLAUDE.md` so Claude
+     Code loads both files. From `.claude/CLAUDE.md` the line is `@../AGENTS.md`.
+     Write it as plain text: imports inside backticks or code fences are ignored.
+  3. **Leave it untouched** — create `AGENTS.md` anyway, and warn that Claude Code
+     won't read it by default while the `CLAUDE.md` is there.
+- **`CLAUDE.local.md` exists, or a `CLAUDE` file sits in a parent directory** —
+  don't edit it. Tell the user it also stops Claude Code from reading `AGENTS.md`
+  by default, and that setting **Project instructions** to
+  `claude-md-and-agents-md` in Claude Code's `/config` makes it read both.
+
+### Compatibility shim (optional, off by default)
+
+Add this only if the user says the project must work with Claude Code sessions
+that can't read `AGENTS.md`, such as versions before v2.1.277. It is a
+compatibility shim, not a second instruction file: create `{project}/CLAUDE.md`
+containing exactly this line, and keep all instructions in `AGENTS.md`.
+
+```markdown
+@AGENTS.md
+```
+
+Prefer this to a symlink, which needs extra setup on Windows. Delete the shim once
+every session can read `AGENTS.md` directly.
+
+### AGENTS.md template
+
+Create `{project}/AGENTS.md` with the following structure. Replace all `{project}`, `{project_name}`, `{ProjectName}`, and `{PROJECT_NAME}` placeholders with actual values.
 
 ```markdown
 # {ProjectName} — Development Guide
@@ -246,7 +296,7 @@ source bin/activate && python {project_name}.py
   - Auth for private deps declared in a `pyproject.toml` is supplied at INSTALL time — via a `${CR_PAT}` line in the consuming app's `requirements.txt`, or git `url.insteadOf` config. The `uv-supply-chain-hardening` skill wires this end-to-end for the backend.
 ```
 
-**IMPORTANT**: When generating the actual CLAUDE.md file:
+**IMPORTANT**: When generating the actual AGENTS.md file:
 - Remove all `{# ... }` comment lines
 - Only include sections for sub-projects that were selected in Step 1
 - Replace all placeholders with actual values
