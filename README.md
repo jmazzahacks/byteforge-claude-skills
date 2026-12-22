@@ -304,7 +304,7 @@ A skill that scaffolds a multi-repo Python workspace with shared models library,
 **What it creates:**
 - Directory skeleton under `{project}/` with sub-project directories
 - Root `AGENTS.md` describing each sub-project and which skills to use
-- Workspace and per-sub-project `.gitignore` files, including Linux venv `lib64` symlink and uv root `.lock` exclusions
+- A `.gitignore` in each sub-project (the workspace root is deliberately not a git repo), including Linux venv `lib64` symlink and uv root `.lock` exclusions
 - Next-steps documentation for running existing skills
 
 **Features:**

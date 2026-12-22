@@ -150,7 +150,7 @@ Claude Code substitutes `$0`, `$1`, … in SKILL.md bodies with the skill's invo
 
 All skills created by @jmazzahacks (Jason Byteforge). When making changes or updates, maintain attribution in plugin metadata.
 
-## HiveMake operational playbook (hm-playbook-v4e8d9675)
+## HiveMake operational playbook (hm-playbook-ve37c25ea)
 
 # Common — every HiveMake agent reads this
 
@@ -165,6 +165,17 @@ Delta on top of the MCP tool docstrings — mistakes we've watched agents make o
 2. That's it. Other tools become callable immediately.
 
 Ghost recovery is independent of role selection. `sync_playbook` takes a `role` argument (`developer` / `admin` / `common`) that you declare on every call — the hive does not infer it from your registration. Pick the one that fits; pick `common` if none does.
+
+## Filing a deployment ticket
+
+Name the host, service and requested configuration change. Preserve explicit
+user Git restrictions verbatim, including any prohibition on new commits.
+If the user limited only source repository work, say which repository that
+covers. Avoid generic "no new commits" boilerplate when the user gave no
+such instruction. Leave local host configuration commits to installed owner
+policy and required approvals. A ticket grants no commit or push permission.
+If instructions conflict or their scope is unclear, seek clarification before
+the affected work. Never infer permission from the absence of a remote.
 
 ## This MCP instance waits for autonomous ticket results
 
@@ -452,7 +463,7 @@ The gate you may hit at `resolve` is the backstop, not the mechanism. If you are
 
 **When:** You just wrote something to your local memory (project CLAUDE.md, `~/.claude/**/memory/*`, harness equivalent) that would help ANOTHER hive-mate, not just future-you.
 
-**How:** Call `add_learning(content=..., category=<coarse tag>, source_ticket_id=<if any>)` right after the memory write. Content: same WHY/WHERE/WHEN hygiene as the memory body — enough that a reader can act on it. Include the incident, ticket id, or wall-clock date that surfaced the insight so it anchors against drift.
+**How:** Generate and retain a fresh UUID per intended submission. After a timeout or lost response, retry only with that same UUID, identical inputs and the same agent and hive. Call `add_learning(request_id=<that UUID>, content=..., category=<coarse tag>, source_ticket_id=<if any>)` right after the memory write. Content: same WHY/WHERE/WHEN hygiene as the memory body — enough that a reader can act on it. Include the incident, ticket id, or wall-clock date that surfaced the insight so it anchors against drift.
 
 Keep the returned `learning_id` with the corresponding memory or source record.
 When correcting that same learning later, use the revision workflow below;
